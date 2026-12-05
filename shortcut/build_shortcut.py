@@ -3,25 +3,7 @@ import subprocess
 import uuid
 from pathlib import Path
 
-GROUPS = [
-    "1242",
-    "1461",
-    "1462",
-    "1361",
-    "2261",
-    "1661",
-    "1451",
-    "1452",
-    "1351",
-    "2251",
-    "1441",
-    "1442",
-    "1341",
-    "2141",
-    "2041",
-    "2131",
-]
-BASE_URL = "https://raw.githubusercontent.com/dizail1324-dev/serp-rasp/main/groups"
+BASE_URL = "https://raw.githubusercontent.com/dizail1324-dev/serp-rasp/main"
 ROOT = Path(__file__).resolve().parent
 UNSIGNED = ROOT / "unsigned.plist"
 SIGNED = ROOT / "Расписание.shortcut"
@@ -31,67 +13,78 @@ def uid():
     return str(uuid.uuid4()).upper()
 
 
-def menu_action(grouping, mode, title=None):
-    parameters = {"GroupingIdentifier": grouping, "WFControlFlowMode": mode}
-    if title:
-        parameters["WFMenuItemTitle"] = title
-    return {
-        "WFWorkflowActionIdentifier": "is.workflow.actions.choosefrommenu",
-        "WFWorkflowActionParameters": parameters,
-    }
+def ref(action_id, name):
+    return {"OutputUUID": action_id, "OutputName": name, "Type": "ActionOutput"}
+
+
+def text(value, attachments=None):
+    payload = {"string": value}
+    if attachments:
+        payload["attachmentsByRange"] = attachments
+    return {"Value": payload, "WFSerializationType": "WFTextTokenString"}
+
+
+def attachment(action_id, name):
+    return {"Value": ref(action_id, name), "WFSerializationType": "WFTextTokenAttachment"}
 
 
 def build():
-    grouping = uid()
+    meta_id = uid()
+    keys_id = uid()
+    choose_id = uid()
+    download_id = uid()
+    prefix = f"{BASE_URL}/groups/"
+    url = text(
+        f"{prefix}\ufffc.txt",
+        {f"{{{len(prefix)}, 1}}": ref(choose_id, "Chosen Item")},
+    )
+
     actions = [
         {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.choosefrommenu",
+            "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
             "WFWorkflowActionParameters": {
-                "GroupingIdentifier": grouping,
-                "WFControlFlowMode": 0,
-                "WFMenuItems": GROUPS,
-                "WFMenuPrompt": "Выбери группу",
+                "UUID": meta_id,
+                "WFURL": f"{BASE_URL}/schedule.json",
+                "WFHTTPMethod": "GET",
             },
-        }
+        },
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
+            "WFWorkflowActionParameters": {
+                "UUID": keys_id,
+                "WFInput": attachment(meta_id, "Contents of URL"),
+                "WFDictionaryKey": "groups",
+                "WFGetDictionaryValueType": "Value",
+            },
+        },
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.choosefromlist",
+            "WFWorkflowActionParameters": {
+                "UUID": choose_id,
+                "WFInput": attachment(keys_id, "Dictionary Value"),
+                "WFChooseFromListActionPrompt": "Выбери группу",
+                "WFChooseFromListActionSelectMultiple": False,
+            },
+        },
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+            "WFWorkflowActionParameters": {
+                "UUID": download_id,
+                "WFURL": url,
+                "WFHTTPMethod": "GET",
+            },
+        },
+        {
+            "WFWorkflowActionIdentifier": "is.workflow.actions.notification",
+            "WFWorkflowActionParameters": {
+                "WFNotificationActionTitle": "Расписание",
+                "WFNotificationActionBody": text(
+                    "\ufffc", {"{0, 1}": ref(download_id, "Contents of URL")}
+                ),
+                "WFNotificationActionSound": False,
+            },
+        },
     ]
-
-    for group in GROUPS:
-        download_id = uid()
-        actions.append(menu_action(grouping, 1, group))
-        actions.append(
-            {
-                "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
-                "WFWorkflowActionParameters": {
-                    "UUID": download_id,
-                    "WFURL": f"{BASE_URL}/{group}.txt",
-                    "WFHTTPMethod": "GET",
-                },
-            }
-        )
-        actions.append(
-            {
-                "WFWorkflowActionIdentifier": "is.workflow.actions.notification",
-                "WFWorkflowActionParameters": {
-                    "WFNotificationActionTitle": f"Расписание {group}",
-                    "WFNotificationActionBody": {
-                        "Value": {
-                            "string": "\ufffc",
-                            "attachmentsByRange": {
-                                "{0, 1}": {
-                                    "OutputName": "Contents of URL",
-                                    "OutputUUID": download_id,
-                                    "Type": "ActionOutput",
-                                }
-                            },
-                        },
-                        "WFSerializationType": "WFTextTokenString",
-                    },
-                    "WFNotificationActionSound": False,
-                },
-            }
-        )
-
-    actions.append(menu_action(grouping, 2))
 
     return {
         "WFWorkflowActions": actions,
@@ -110,9 +103,10 @@ def build():
 
 
 def main():
+    workflow = build()
     with UNSIGNED.open("wb") as file:
-        plistlib.dump(build(), file, fmt=plistlib.FMT_XML)
-    print(UNSIGNED)
+        plistlib.dump(workflow, file, fmt=plistlib.FMT_XML)
+    print(UNSIGNED, len(workflow["WFWorkflowActions"]), "actions")
 
     result = subprocess.run(
         [

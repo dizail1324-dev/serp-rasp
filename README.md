@@ -73,6 +73,8 @@ python shortcut/build_shortcut.py
 
 The script writes `shortcut/unsigned.plist` and sends it to `https://sign.shortcuty.app/api/v1/sign` for signing. The service is third-party, so the resulting file may require allowing untrusted shortcuts on iOS. The signed file is provided as-is.
 
+A Russian step-by-step setup guide is in [`shortcut/README.md`](shortcut/README.md).
+
 ## Limitations
 
 - The parser depends on the current spreadsheet layout. If the college changes sheet names, columns, or the time format, update `parser.py`.

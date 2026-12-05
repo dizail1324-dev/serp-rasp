@@ -3,10 +3,11 @@ import subprocess
 import uuid
 from pathlib import Path
 
-BASE_URL = "https://raw.githubusercontent.com/dizail1324-dev/serp-rasp/main"
+BASE_URL = "https://raw.githubusercontent.com/dizail1324-dev/serp-rasp/main/groups"
 ROOT = Path(__file__).resolve().parent
 UNSIGNED = ROOT / "unsigned.plist"
 SIGNED = ROOT / "Расписание.shortcut"
+DEFAULT_GROUP = "1242"
 
 
 def uid():
@@ -24,46 +25,21 @@ def text(value, attachments=None):
     return {"Value": payload, "WFSerializationType": "WFTextTokenString"}
 
 
-def attachment(action_id, name):
-    return {"Value": ref(action_id, name), "WFSerializationType": "WFTextTokenAttachment"}
-
-
 def build():
-    meta_id = uid()
-    keys_id = uid()
-    choose_id = uid()
+    group_id = uid()
     download_id = uid()
-    prefix = f"{BASE_URL}/groups/"
+    prefix = f"{BASE_URL}/"
     url = text(
         f"{prefix}\ufffc.txt",
-        {f"{{{len(prefix)}, 1}}": ref(choose_id, "Chosen Item")},
+        {f"{{{len(prefix)}, 1}}": ref(group_id, "Text")},
     )
 
     actions = [
         {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+            "WFWorkflowActionIdentifier": "is.workflow.actions.gettext",
             "WFWorkflowActionParameters": {
-                "UUID": meta_id,
-                "WFURL": f"{BASE_URL}/schedule.json",
-                "WFHTTPMethod": "GET",
-            },
-        },
-        {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
-            "WFWorkflowActionParameters": {
-                "UUID": keys_id,
-                "WFInput": attachment(meta_id, "Contents of URL"),
-                "WFDictionaryKey": "groups",
-                "WFGetDictionaryValueType": "Value",
-            },
-        },
-        {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.choosefromlist",
-            "WFWorkflowActionParameters": {
-                "UUID": choose_id,
-                "WFInput": attachment(keys_id, "Dictionary Value"),
-                "WFChooseFromListActionPrompt": "Выбери группу",
-                "WFChooseFromListActionSelectMultiple": False,
+                "UUID": group_id,
+                "WFTextActionText": DEFAULT_GROUP,
             },
         },
         {
@@ -88,6 +64,15 @@ def build():
 
     return {
         "WFWorkflowActions": actions,
+        "WFWorkflowImportQuestions": [
+            {
+                "ActionIndex": 0,
+                "Category": "Parameter",
+                "ParameterKey": "WFTextActionText",
+                "Text": "Введи номер группы",
+                "DefaultValue": DEFAULT_GROUP,
+            }
+        ],
         "WFWorkflowClientVersion": "2607.0.2",
         "WFWorkflowMinimumClientVersion": 900,
         "WFWorkflowMinimumClientVersionString": "900",
@@ -95,7 +80,6 @@ def build():
             "WFWorkflowIconStartColor": 4282601983,
             "WFWorkflowIconGlyphNumber": 59511,
         },
-        "WFWorkflowImportQuestions": [],
         "WFWorkflowTypes": [],
         "WFWorkflowInputContentItemClasses": [],
         "WFWorkflowHasShortcutInputVariables": False,

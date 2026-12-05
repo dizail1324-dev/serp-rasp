@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#111113">
+<title>Расписание</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f4f5;
+    --card: #ffffff;
+    --text: #18181b;
+    --muted: #71717a;
+    --border: #e4e4e7;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111113;
+      --card: #1c1c1f;
+      --text: #f4f4f5;
+      --muted: #a1a1aa;
+      --border: #2e2e33;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 720px; margin: 0 auto; }
+  h1 { font-size: 1.25rem; margin: 0 0 12px; }
+  .bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+  #dateBar[hidden] { display: none; }
+  select, button {
+    font: inherit;
+    color: inherit;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+  select { flex: 1; }
+  button { cursor: pointer; }
+  button:active { transform: translateY(1px); }
+  #status { color: var(--muted); font-size: .9rem; margin: 8px 0; min-height: 1.2em; }
+  pre {
+    margin: 0;
+    padding: 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font: 15px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (max-width: 420px) {
+    .bar { flex-wrap: wrap; }
+    select { flex-basis: 100%; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Расписание</h1>
+  <div class="bar" id="dateBar" hidden>
+    <select id="date" aria-label="Дата"></select>
+  </div>
+  <div class="bar">
+    <select id="group" aria-label="Группа"></select>
+    <button id="refresh" type="button">Обновить</button>
+  </div>
+  <div id="status">Загрузка...</div>
+  <pre id="schedule" hidden></pre>
+</main>
+<script>
+const DEFAULT_GROUP = "1242";
+const groupSelect = document.querySelector("#group");
+const dateBar = document.querySelector("#dateBar");
+const dateSelect = document.querySelector("#date");
+const status = document.querySelector("#status");
+const schedule = document.querySelector("#schedule");
+const refresh = document.querySelector("#refresh");
+
+function setStatus(text) {
+  status.textContent = text;
+  status.hidden = !text;
+}
+
+function savedGroup() {
+  try {
+    return localStorage.getItem("group");
+  } catch {
+    return null;
+  }
+}
+
+function formatDate(iso) {
+  const [year, month, day] = iso.split("-");
+  return `${day}.${month}.${year}`;
+}
+
+async function loadGroups() {
+  const response = await fetch("schedule.json", { cache: "no-cache" });
+  if (!response.ok) throw new Error(String(response.status));
+  const data = await response.json();
+  const groups = data.groups.slice();
+  const preferred = new URLSearchParams(location.search).get("group") || savedGroup() || DEFAULT_GROUP;
+  const selected = groups.includes(preferred)
+    ? preferred
+    : groups.includes(DEFAULT_GROUP)
+      ? DEFAULT_GROUP
+      : groups[0];
+
+  groupSelect.replaceChildren(...groups.map(group => {
+    const option = document.createElement("option");
+    option.value = group;
+    option.textContent = group;
+    option.selected = group === selected;
+    return option;
+  }));
+  return selected;
+}
+
+async function loadDates() {
+  try {
+    const response = await fetch(`history/index.json?t=${Date.now()}`, { cache: "no-cache" });
+    if (!response.ok) return [];
+    const data = await response.json();
+    return Array.isArray(data) ? data : [];
+  } catch {
+    return [];
+  }
+}
+
+function showDates(entries, preferred) {
+  const selected = entries.some(entry => entry.date === preferred)
+    ? preferred
+    : entries[0]?.date;
+  dateSelect.replaceChildren(...entries.map(entry => {
+    const option = document.createElement("option");
+    option.value = entry.date;
+    option.textContent = formatDate(entry.date);
+    option.selected = entry.date === selected;
+    return option;
+  }));
+  dateBar.hidden = entries.length === 0;
+  return selected;
+}
+
+async function loadArchive(date, group) {
+  setStatus("Загрузка...");
+  schedule.hidden = true;
+  try {
+    const response = await fetch(`history/${date}.json?t=${Date.now()}`, { cache: "no-cache" });
+    if (!response.ok) throw new Error(String(response.status));
+    const data = await response.json();
+    const text = data.groups?.[group];
+    if (!text) {
+      setStatus(`Для группы ${group} нет данных на ${formatDate(date)}.`);
+      return;
+    }
+    schedule.textContent = text;
+    schedule.hidden = false;
+    setStatus("");
+    try {
+      localStorage.setItem("group", group);
+    } catch {}
+    const url = new URL(location.href);
+    url.searchParams.set("date", date);
+    url.searchParams.set("group", group);
+    history.replaceState(null, "", url);
+  } catch {
+    setStatus("Не удалось загрузить расписание. Проверь интернет и попробуй ещё раз.");
+  }
+}
+
+async function loadSchedule(group) {
+  setStatus("Загрузка...");
+  schedule.hidden = true;
+  try {
+    const response = await fetch(`groups/${group}.txt?t=${Date.now()}`, { cache: "no-cache" });
+    if (!response.ok) throw new Error(String(response.status));
+    schedule.textContent = await response.text();
+    schedule.hidden = false;
+    setStatus("");
+    try {
+      localStorage.setItem("group", group);
+    } catch {}
+    const url = new URL(location.href);
+    url.searchParams.delete("date");
+    url.searchParams.set("group", group);
+    history.replaceState(null, "", url);
+  } catch {
+    setStatus("Не удалось загрузить расписание. Проверь интернет и попробуй ещё раз.");
+  }
+}
+
+async function showSelected() {
+  if (dateSelect.value) {
+    await loadArchive(dateSelect.value, groupSelect.value);
+  } else {
+    await loadSchedule(groupSelect.value);
+  }
+}
+
+async function refreshData() {
+  const entries = await loadDates();
+  const selected = showDates(entries, dateSelect.value);
+  if (selected) {
+    await loadArchive(selected, groupSelect.value);
+  } else {
+    await loadSchedule(groupSelect.value);
+  }
+}
+
+groupSelect.addEventListener("change", showSelected);
+dateSelect.addEventListener("change", showSelected);
+refresh.addEventListener("click", refreshData);
+
+async function init() {
+  try {
+    const group = await loadGroups();
+    const entries = await loadDates();
+    const preferred = new URLSearchParams(location.search).get("date");
+    const selected = showDates(entries, preferred);
+    if (selected) {
+      await loadArchive(selected, group);
+    } else {
+      await loadSchedule(group);
+    }
+  } catch {
+    setStatus("Не удалось загрузить список групп.");
+  }
+}
+
+init();
+</script>
+</body>
+</html>

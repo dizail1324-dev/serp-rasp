@@ -51,13 +51,13 @@ def build():
             },
         },
         {
-            "WFWorkflowActionIdentifier": "is.workflow.actions.notification",
+            "WFWorkflowActionIdentifier": "is.workflow.actions.alert",
             "WFWorkflowActionParameters": {
-                "WFNotificationActionTitle": "Расписание",
-                "WFNotificationActionBody": text(
+                "WFAlertActionTitle": "Расписание",
+                "WFAlertActionMessage": text(
                     "\ufffc", {"{0, 1}": ref(download_id, "Contents of URL")}
                 ),
-                "WFNotificationActionSound": False,
+                "WFAlertActionCancelButtonShown": False,
             },
         },
     ]

@@ -117,10 +117,7 @@ def build_schedules(cells):
             current_time = time_value
         slots.append((row, current_time, bool(time_value)))
 
-    times = []
-    for _, time_value, _ in slots:
-        if time_value and time_value not in times:
-            times.append(time_value)
+    times = list(dict.fromkeys(time for _, time, _ in slots if time))
 
     schedules = {}
     for group, column in groups:
@@ -172,25 +169,28 @@ def resolve_date(display_date):
     return min(candidates, key=lambda candidate: abs((candidate - today).days))
 
 
+def write_json(path, value):
+    text = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        path.write_text(text, encoding="utf-8")
+
+
 def write_history(iso_date, display_date, schedules):
     HISTORY_DIR.mkdir(exist_ok=True)
-    archive_path = HISTORY_DIR / f"{iso_date}.json"
-    archive = {
-        "date": iso_date,
-        "title": display_date,
-        "groups": schedules,
-    }
-    archive_text = json.dumps(archive, ensure_ascii=False, indent=2) + "\n"
-    if not archive_path.exists() or archive_path.read_text(encoding="utf-8") != archive_text:
-        archive_path.write_text(archive_text, encoding="utf-8")
+    write_json(
+        HISTORY_DIR / f"{iso_date}.json",
+        {"date": iso_date, "title": display_date, "groups": schedules},
+    )
 
     index_path = HISTORY_DIR / "index.json"
-    entries = []
-    if index_path.exists():
-        try:
-            entries = json.loads(index_path.read_text(encoding="utf-8"))
-        except (json.JSONDecodeError, OSError):
-            entries = []
+    try:
+        entries = (
+            json.loads(index_path.read_text(encoding="utf-8"))
+            if index_path.exists()
+            else []
+        )
+    except (json.JSONDecodeError, OSError):
+        entries = []
     if not isinstance(entries, list):
         entries = []
     entries = [
@@ -200,9 +200,7 @@ def write_history(iso_date, display_date, schedules):
     ]
     entries.append({"date": iso_date, "title": display_date})
     entries.sort(key=lambda entry: entry["date"], reverse=True)
-    index_text = json.dumps(entries, ensure_ascii=False, indent=2) + "\n"
-    if not index_path.exists() or index_path.read_text(encoding="utf-8") != index_text:
-        index_path.write_text(index_text, encoding="utf-8")
+    write_json(index_path, entries)
 
 
 def main():
@@ -225,9 +223,7 @@ def main():
         "groups": [group for group, _ in groups],
         "source": SOURCE,
     }
-    (ROOT / "schedule.json").write_text(
-        json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
+    write_json(ROOT / "schedule.json", meta)
     write_history(iso_date, display_date, schedules)
     print(f"{cells.get('B1', '')}: {len(groups)} групп, {iso_date}")
 

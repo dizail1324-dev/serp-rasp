@@ -131,10 +131,9 @@ def main():
             "https://sign.shortcuty.app/api/v1/sign",
         ]
     )
-    if result.returncode == 0:
-        print(SIGNED, SIGNED.stat().st_size)
-    else:
-        print("signing failed")
+    if result.returncode:
+        raise SystemExit("signing failed")
+    print(SIGNED, SIGNED.stat().st_size)
 
 
 if __name__ == "__main__":

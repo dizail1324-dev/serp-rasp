@@ -151,14 +151,30 @@ function showDates(entries, preferred) {
   return selected;
 }
 
-async function loadArchive(date, group) {
+function remember(group) {
+  try {
+    localStorage.setItem("group", group);
+  } catch {}
+}
+
+function setUrl(date, group) {
+  const url = new URL(location.href);
+  if (date) url.searchParams.set("date", date);
+  else url.searchParams.delete("date");
+  url.searchParams.set("group", group);
+  history.replaceState(null, "", url);
+}
+
+async function load(group, date) {
   setStatus("Загрузка...");
   schedule.hidden = true;
+  const source = date
+    ? `history/${date}.json?t=${Date.now()}`
+    : `groups/${group}.txt?t=${Date.now()}`;
   try {
-    const response = await fetch(`history/${date}.json?t=${Date.now()}`, { cache: "no-cache" });
+    const response = await fetch(source, { cache: "no-cache" });
     if (!response.ok) throw new Error(String(response.status));
-    const data = await response.json();
-    const text = data.groups?.[group];
+    const text = date ? (await response.json()).groups?.[group] : await response.text();
     if (!text) {
       setStatus(`Для группы ${group} нет данных на ${formatDate(date)}.`);
       return;
@@ -166,55 +182,20 @@ async function loadArchive(date, group) {
     schedule.textContent = text;
     schedule.hidden = false;
     setStatus("");
-    try {
-      localStorage.setItem("group", group);
-    } catch {}
-    const url = new URL(location.href);
-    url.searchParams.set("date", date);
-    url.searchParams.set("group", group);
-    history.replaceState(null, "", url);
-  } catch {
-    setStatus("Не удалось загрузить расписание. Проверь интернет и попробуй ещё раз.");
-  }
-}
-
-async function loadSchedule(group) {
-  setStatus("Загрузка...");
-  schedule.hidden = true;
-  try {
-    const response = await fetch(`groups/${group}.txt?t=${Date.now()}`, { cache: "no-cache" });
-    if (!response.ok) throw new Error(String(response.status));
-    schedule.textContent = await response.text();
-    schedule.hidden = false;
-    setStatus("");
-    try {
-      localStorage.setItem("group", group);
-    } catch {}
-    const url = new URL(location.href);
-    url.searchParams.delete("date");
-    url.searchParams.set("group", group);
-    history.replaceState(null, "", url);
+    remember(group);
+    setUrl(date, group);
   } catch {
     setStatus("Не удалось загрузить расписание. Проверь интернет и попробуй ещё раз.");
   }
 }
 
 async function showSelected() {
-  if (dateSelect.value) {
-    await loadArchive(dateSelect.value, groupSelect.value);
-  } else {
-    await loadSchedule(groupSelect.value);
-  }
+  await load(groupSelect.value, dateSelect.value);
 }
 
 async function refreshData() {
-  const entries = await loadDates();
-  const selected = showDates(entries, dateSelect.value);
-  if (selected) {
-    await loadArchive(selected, groupSelect.value);
-  } else {
-    await loadSchedule(groupSelect.value);
-  }
+  showDates(await loadDates(), dateSelect.value);
+  await showSelected();
 }
 
 groupSelect.addEventListener("change", showSelected);
@@ -224,14 +205,9 @@ refresh.addEventListener("click", refreshData);
 async function init() {
   try {
     const group = await loadGroups();
-    const entries = await loadDates();
     const preferred = new URLSearchParams(location.search).get("date");
-    const selected = showDates(entries, preferred);
-    if (selected) {
-      await loadArchive(selected, group);
-    } else {
-      await loadSchedule(group);
-    }
+    const selected = showDates(await loadDates(), preferred);
+    await load(group, selected);
   } catch {
     setStatus("Не удалось загрузить список групп.");
   }

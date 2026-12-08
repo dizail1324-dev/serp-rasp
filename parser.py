@@ -97,34 +97,77 @@ def read_cells(data):
     return cells
 
 
+TIME_RE = re.compile(r"^\d{1,2}[.:]\d{2}\s*-\s*\d{1,2}[.:]\d{2}$")
+
+
+def find_header_row(cells):
+    for row in range(1, 9):
+        columns = [
+            cells.get(f"{column_letter(index)}{row}", "") for index in range(4, 30)
+        ]
+        filled = [group for group in columns if group]
+        time_cell = cells.get(f"C{row}", "")
+        if len(filled) >= 3 and not TIME_RE.match(time_cell):
+            return row
+    raise RuntimeError("в таблице не найдены группы")
+
+
+def find_date(cells):
+    header_row = find_header_row(cells)
+    for row in range(2, header_row + 1):
+        value = cells.get(f"A{row}", "")
+        if any(month in value.lower() for month in MONTHS):
+            return value
+    return ""
+
+
+def find_title(cells):
+    for reference in ("A1", "B1"):
+        value = cells.get(reference, "")
+        if value:
+            return value
+    return ""
+
+
 def build_schedules(cells):
-    date = cells.get("A5", "")
-    class_hour = cells.get("D3", "")
+    header_row = find_header_row(cells)
+    date = find_date(cells)
 
     groups = []
-    for index in range(4, 20):
-        group = cells.get(f"{column_letter(index)}2", "")
+    for index in range(4, 30):
+        group = cells.get(f"{column_letter(index)}{header_row}", "")
         if group:
             groups.append((group, column_letter(index)))
     if not groups:
         raise RuntimeError("в таблице не найдены группы")
 
     slots = []
+    class_hours = []
     current_time = ""
-    for row in range(5, 10):
+    for row in range(header_row + 1, header_row + 40):
         time_value = cells.get(f"C{row}", "")
-        if time_value:
+        texts = {column: cells.get(f"{column}{row}", "") for _, column in groups}
+        if TIME_RE.match(time_value):
             current_time = time_value
-        slots.append((row, current_time, bool(time_value)))
+            slots.append((row, current_time, True))
+        elif any(texts.values()):
+            if current_time:
+                slots.append((row, current_time, False))
+            else:
+                class_hours.append(row)
+
+    if not slots:
+        raise RuntimeError("в таблице не найдены пары")
 
     times = list(dict.fromkeys(time for _, time, _ in slots if time))
 
     schedules = {}
     for group, column in groups:
         lines = [date, f"группа {group}"]
-        if class_hour:
-            room = cells.get(f"{column}4", "")
-            lines.append(f"8.45-9.30 {class_hour}" + (f" {room}" if room else ""))
+        for row in class_hours:
+            room = cells.get(f"{column}{row}", "")
+            if room:
+                lines.append(f"8.45-9.30 {room}")
         for time_value in times:
             timed_texts = []
             untimed_texts = []
@@ -149,7 +192,7 @@ def build_schedules(cells):
 
 
 def resolve_date(display_date):
-    match = re.search(r"(\d{1,2})\s+([а-яё]+)", display_date, re.IGNORECASE)
+    match = re.search(r"(\d{1,2})\s*[.,]?\s*([а-яё]+)", display_date, re.IGNORECASE)
     if not match:
         raise RuntimeError(f"не удалось разобрать дату: {display_date}")
     day = int(match.group(1))
@@ -205,7 +248,7 @@ def write_history(iso_date, display_date, schedules):
 
 def main():
     cells = read_cells(download())
-    display_date = cells.get("A5", "")
+    display_date = find_date(cells)
     iso_date = resolve_date(display_date).isoformat()
     groups, schedules = build_schedules(cells)
 
@@ -217,7 +260,7 @@ def main():
         (GROUPS_DIR / f"{group}.txt").write_text(text, encoding="utf-8")
 
     meta = {
-        "title": cells.get("B1", ""),
+        "title": find_title(cells),
         "date": display_date,
         "iso_date": iso_date,
         "groups": [group for group, _ in groups],
@@ -225,7 +268,7 @@ def main():
     }
     write_json(ROOT / "schedule.json", meta)
     write_history(iso_date, display_date, schedules)
-    print(f"{cells.get('B1', '')}: {len(groups)} групп, {iso_date}")
+    print(f"{find_title(cells)}: {len(groups)} групп, {iso_date}")
 
 
 if __name__ == "__main__":

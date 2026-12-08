@@ -180,11 +180,11 @@ def build_schedules(cells):
                     continue
                 seen.add(text)
                 (timed_texts if has_time else untimed_texts).append(text)
+            if not timed_texts and not untimed_texts:
+                continue
             if timed_texts:
                 lines.append(f"{time_value} {timed_texts[0]}")
                 lines.extend(timed_texts[1:])
-            else:
-                lines.append(f"{time_value} нет пары")
             lines.extend(f"- {text}" for text in untimed_texts)
         schedules[group] = "\n".join(lines).rstrip() + "\n"
 

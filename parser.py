@@ -113,8 +113,12 @@ def find_header_row(cells):
 
 
 def find_date(cells):
-    header_row = find_header_row(cells)
-    for row in range(2, header_row + 1):
+    last_row = max(
+        int(reference[1:])
+        for reference in cells
+        if re.fullmatch(r"A\d+", reference)
+    )
+    for row in range(2, last_row + 1):
         value = cells.get(f"A{row}", "")
         if any(month in value.lower() for month in MONTHS):
             return value
